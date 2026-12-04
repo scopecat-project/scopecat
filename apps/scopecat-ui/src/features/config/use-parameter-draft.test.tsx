@@ -151,9 +151,13 @@ it("protects browser unload and refuses editor departure until latest input is a
 it("permits leaving once a conflicting copy is durably retained", async () => {
   vi.mocked(saveParameterDraft).mockResolvedValue(receipt("conflict", 2, "conflict"));
   const { result } = mount();
+  expect(result.current.hasUnsavedChanges).toBe(false);
   act(() => result.current.edit({ ...input, note: "conflict" }));
+  expect(result.current.hasUnsavedChanges).toBe(true);
   await act(async () => {
     expect(await result.current.leave()).toBe(true);
   });
   expect(result.current.status).toBe("conflict");
+  expect(result.current.conflict).toBe(true);
+  expect(result.current.hasUnsavedChanges).toBe(false);
 });
