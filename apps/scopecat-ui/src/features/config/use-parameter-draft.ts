@@ -14,6 +14,8 @@ export function useParameterDraft(initial: ParameterDraftView) {
   const [status, setStatus] = useState("saved");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [conflict, setConflict] = useState(initial.draft.state !== "saved");
   const state = useRef({
     input,
     revision: initial.head_revision,
@@ -27,19 +29,23 @@ export function useParameterDraft(initial: ParameterDraftView) {
     max: undefined as ReturnType<typeof setTimeout> | undefined,
     busy: false,
   });
-  const s = state.current;
   const notify = (next: string, failure?: unknown) => {
+    const s = state.current;
     if (s.alive) {
+      setHasUnsavedChanges(s.generation !== s.ack);
+      setConflict(s.conflict);
       setStatus(next);
       setError(failure ? errorMessage(failure) : undefined);
     }
   };
   const clear = () => {
+    const s = state.current;
     clearTimeout(s.timer);
     clearTimeout(s.max);
     s.timer = s.max = undefined;
   };
   const flush = async (): Promise<boolean> => {
+    const s = state.current;
     clear();
     if (s.pending) {
       const ok = await s.pending;
@@ -73,6 +79,7 @@ export function useParameterDraft(initial: ParameterDraftView) {
     return s.generation > generation && (ok || s.conflict) ? flush() : ok;
   };
   const edit = (next: ParameterDraftInput) => {
+    const s = state.current;
     if (s.busy || s.closed) return;
     s.input = next;
     s.generation++;
@@ -83,6 +90,7 @@ export function useParameterDraft(initial: ParameterDraftView) {
     s.max ??= setTimeout(() => void flush(), 2000);
   };
   useEffect(() => {
+    const s = state.current;
     s.alive = true;
     const leave = () => void flush();
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -108,6 +116,7 @@ export function useParameterDraft(initial: ParameterDraftView) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const leave = async (): Promise<boolean> => {
+    const s = state.current;
     if (s.busy) return false;
     s.busy = true;
     setBusy(true);
@@ -121,6 +130,7 @@ export function useParameterDraft(initial: ParameterDraftView) {
     }
   };
   const finish = async (discard: boolean): Promise<ParameterDraftView | undefined> => {
+    const s = state.current;
     if (s.busy) return;
     s.busy = true;
     setBusy(true);
@@ -150,6 +160,7 @@ export function useParameterDraft(initial: ParameterDraftView) {
     return undefined;
   };
   const capture = async () => {
+    const s = state.current;
     if (s.busy || s.closed) return;
     s.busy = true;
     setBusy(true);
@@ -165,6 +176,7 @@ export function useParameterDraft(initial: ParameterDraftView) {
     return undefined;
   };
   const resolve = async (reviewed: ParameterDraftView) => {
+    const s = state.current;
     if (s.busy || reviewed.draft.state !== "saved") return;
     if (s.pending) await s.pending;
     s.revision = reviewed.head_revision;
@@ -181,9 +193,9 @@ export function useParameterDraft(initial: ParameterDraftView) {
     capture,
     resolve,
     status,
-    hasUnsavedChanges: s.generation !== s.ack,
+    hasUnsavedChanges,
     error,
     busy,
-    conflict: s.conflict,
+    conflict,
   };
 }

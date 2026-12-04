@@ -141,6 +141,11 @@ export function InstrumentsWorkspace({
     if (selectedId) rememberTab(selectedId, value);
   };
   const openAttempt = useRef<OpenAttempt | undefined>(undefined);
+  const [hasOpenAttempt, setHasOpenAttempt] = useState(false);
+  const clearOpenAttempt = () => {
+    openAttempt.current = undefined;
+    setHasOpenAttempt(false);
+  };
   const devicesQuery = useQuery({
     queryKey: ["devices"],
     queryFn: ({ signal }) => getDevices(signal),
@@ -157,6 +162,7 @@ export function InstrumentsWorkspace({
         .includes(search.toLocaleLowerCase()),
   );
   const firstDeviceId = visibleDevices[0]?.device.id;
+  if (!manageOnly && !selectedId && firstDeviceId) setSelectedId(firstDeviceId);
   const selectedDevice = devices.find((item) => item.device.id === selectedId);
   const tab = controlDeviceId
     ? "operations"
@@ -241,7 +247,7 @@ export function InstrumentsWorkspace({
       setWindowError(undefined);
       setReleaseUnconfirmed(false);
       closeProblem.current = false;
-      openAttempt.current = undefined;
+      clearOpenAttempt();
       refresh();
     },
     onError: (error, command) => {
@@ -250,7 +256,7 @@ export function InstrumentsWorkspace({
         (!command.hadUnknownOutcome && isOpenValidationRejection(error));
       if (rejected) {
         command.submission = "rejected";
-        if (openAttempt.current === command) openAttempt.current = undefined;
+        if (openAttempt.current === command) clearOpenAttempt();
       }
       if (!rejected) command.hadUnknownOutcome = true;
       setSessionErrorBlocksClose(!rejected);
@@ -354,9 +360,6 @@ export function InstrumentsWorkspace({
       refresh();
     },
   });
-  useEffect(() => {
-    if (!manageOnly && !selectedId && firstDeviceId) setSelectedId(firstDeviceId);
-  }, [manageOnly, selectedId, firstDeviceId]);
   useEffect(() => {
     const release = () => {
       const current = sessionRef.current;
@@ -568,7 +571,7 @@ export function InstrumentsWorkspace({
     }
     if (!revision || !selectedId) return;
     const key = `${revision.id}:${selectedId}`;
-    if (openAttempt.current?.key !== key)
+    if (openAttempt.current?.key !== key) {
       openAttempt.current = {
         kind: "open",
         key,
@@ -577,6 +580,8 @@ export function InstrumentsWorkspace({
         operation: createInstrumentCommandId("open"),
         submission: "not_submitted",
       };
+      setHasOpenAttempt(true);
+    }
     connect.mutate(openAttempt.current);
   };
   const busy =
@@ -585,7 +590,7 @@ export function InstrumentsWorkspace({
     probe.isPending ||
     releaseConnection.isPending ||
     !!recoverySession ||
-    (sessionErrorBlocksClose && !!openAttempt.current);
+    (sessionErrorBlocksClose && hasOpenAttempt);
   const owned =
     selectedDevice?.availability === "active" ||
     selectedDevice?.availability === "quarantined" ||
@@ -598,7 +603,7 @@ export function InstrumentsWorkspace({
     probe.reset();
     retire.reset();
     releaseConnection.reset();
-    openAttempt.current = undefined;
+    clearOpenAttempt();
   };
   const openControlWindow = (id: string) => {
     if (devices.find((item) => item.device.id === id)?.device.state !== "available") return;
@@ -721,7 +726,7 @@ export function InstrumentsWorkspace({
   const connectionRecovery = (
     <>
       {showOperatorSettings && <OperatorSettings onSaved={() => setShowOperatorSettings(false)} />}
-      {!session && !recoverySession && sessionErrorBlocksClose && openAttempt.current && (
+      {!session && !recoverySession && sessionErrorBlocksClose && hasOpenAttempt && (
         <Controls.Button disabled={connect.isPending} onClick={connectCurrent}>
           用原请求核查连接结果
         </Controls.Button>

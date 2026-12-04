@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorMessage } from "../../lib/presentation";
 import {
   saveDecisionDraft,
@@ -27,9 +27,12 @@ export function useDecisionDraft(
   const [error, setError] = useState<string>();
   const [validity, setValidity] = useState(initial.validity);
   const [started, setStarted] = useState(initial.draft?.state === "saved");
+  const [draftBaseline, setDraftBaseline] = useState(() =>
+    initial.draft?.state === "saved" ? initial.draft.baseline : baseline,
+  );
   const state = useRef({
     input,
-    baseline: initial.draft?.state === "saved" ? initial.draft.baseline : baseline,
+    baseline: draftBaseline,
     revision: initial.head_revision,
     head: initial.head_revision,
     generation: 0,
@@ -43,21 +46,25 @@ export function useDecisionDraft(
     valid: initial.validity === "current",
     latestBaseline: baseline,
   });
-  const current = state.current;
-  current.latestBaseline = baseline;
+  useLayoutEffect(() => {
+    state.current.latestBaseline = baseline;
+  }, [baseline]);
   const notify = (next: Status, message?: string) => {
+    const current = state.current;
     if (current.alive) {
       setStatus(next);
       setError(message);
     }
   };
   const clearTimers = () => {
+    const current = state.current;
     clearTimeout(current.timer);
     clearTimeout(current.maxTimer);
     current.timer = undefined;
     current.maxTimer = undefined;
   };
   const flush = async (): Promise<boolean> => {
+    const current = state.current;
     clearTimers();
     if (current.discarding) return false;
     if (current.pending) {
@@ -103,6 +110,7 @@ export function useDecisionDraft(
     return current.generation > generation ? flush() : ok;
   };
   const edit = (next: DecisionDraftInput) => {
+    const current = state.current;
     current.input = next;
     current.generation += 1;
     setInput(next);
@@ -116,6 +124,7 @@ export function useDecisionDraft(
     }, 2000);
   };
   useEffect(() => {
+    const current = state.current;
     current.alive = true;
     const leave = () => {
       void flush();
@@ -135,6 +144,7 @@ export function useDecisionDraft(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const discard = async () => {
+    const current = state.current;
     if (current.discarding) return;
     current.discarding = true;
     setDiscarding(true);
@@ -163,6 +173,7 @@ export function useDecisionDraft(
       current.conflict = false;
       current.valid = view.validity === "current";
       if (current.alive) {
+        setDraftBaseline(current.baseline);
         setInput(current.input);
         setValidity(view.validity);
         setStarted(false);
@@ -177,6 +188,7 @@ export function useDecisionDraft(
     }
   };
   const resolve = async () => {
+    const current = state.current;
     if (current.pending) await current.pending;
     current.revision = current.head;
     current.conflict = false;
@@ -184,9 +196,9 @@ export function useDecisionDraft(
     return flush();
   };
   const changed =
-    current.baseline.run_revision !== baseline.run_revision ||
-    current.baseline.step_revision !== baseline.step_revision ||
-    current.baseline.request_hash !== baseline.request_hash;
+    draftBaseline.run_revision !== baseline.run_revision ||
+    draftBaseline.step_revision !== baseline.step_revision ||
+    draftBaseline.request_hash !== baseline.request_hash;
   return {
     input,
     edit,
@@ -198,12 +210,16 @@ export function useDecisionDraft(
     resolve,
     discarding,
     discardFailed,
-    isCurrent: (snapshot: DecisionDraftInput) =>
-      current.input === snapshot &&
-      current.valid &&
-      current.baseline.run_revision === current.latestBaseline.run_revision &&
-      current.baseline.step_revision === current.latestBaseline.step_revision &&
-      current.baseline.request_hash === current.latestBaseline.request_hash,
+    isCurrent: (snapshot: DecisionDraftInput) => {
+      const current = state.current;
+      return (
+        current.input === snapshot &&
+        current.valid &&
+        current.baseline.run_revision === current.latestBaseline.run_revision &&
+        current.baseline.step_revision === current.latestBaseline.step_revision &&
+        current.baseline.request_hash === current.latestBaseline.request_hash
+      );
+    },
     invalid: changed || validity !== "current",
   };
 }
